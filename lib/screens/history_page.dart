@@ -4,7 +4,14 @@ import '../services/storage_service.dart';
 import '../services/api_service.dart';
 
 class HistoryPage extends StatefulWidget {
-  const HistoryPage({super.key});
+  final String idBus;
+  final int shift;
+
+  const HistoryPage({
+    super.key,
+    required this.idBus,
+    required this.shift,
+  });
 
   @override
   State<HistoryPage> createState() => _HistoryPageState();
@@ -21,8 +28,24 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   void _loadHistory() {
+    final allTransactions = StorageService.getAllTransactions();
+    final now = DateTime.now();
+    
+    // Hanya tampilkan histori transaksi yang dibuat dalam 24 jam terakhir.
+    // Setelah 24 jam, histori akan otomatis terhapus dari tampilan supir,
+    // namun tetap aman tersimpan di database dan dashboard server Anggota 3 & 4.
+    final recentTransactions = allTransactions.where((tx) {
+      try {
+        final txTime = DateTime.parse(tx.waktu);
+        final difference = now.difference(txTime);
+        return difference.inHours < 24 && !difference.isNegative;
+      } catch (e) {
+        return true; // Fallback jika parsing tanggal
+      }
+    }).toList();
+
     setState(() {
-      _transactions = StorageService.getAllTransactions();
+      _transactions = recentTransactions;
     });
   }
 
@@ -35,7 +58,7 @@ class _HistoryPageState extends State<HistoryPage> {
     if (pendingTransactions.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Semua data sudah tersinkronisasi.'),
+          content: Text('Semua data histori 24 jam terakhir sudah tersinkronisasi.'),
           backgroundColor: Colors.green,
         ),
       );
@@ -74,7 +97,7 @@ class _HistoryPageState extends State<HistoryPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Histori Transaksi Lokal'),
+        title: Text('Histori 24 Jam (${widget.idBus})'),
         backgroundColor: Colors.blueAccent,
         foregroundColor: Colors.white,
         actions: [
@@ -129,13 +152,14 @@ class _HistoryPageState extends State<HistoryPage> {
               ),
             ),
 
-          // Daftar Histori
+          // Daftar Histori 24 Jam Terakhir
           Expanded(
             child: _transactions.isEmpty
                 ? const Center(
                     child: Text(
-                      'Belum ada riwayat transaksi.',
+                      'Tidak ada histori transaksi dalam 24 jam terakhir.',
                       style: TextStyle(fontSize: 16, color: Colors.grey),
+                      textAlign: TextAlign.center,
                     ),
                   )
                 : ListView.builder(

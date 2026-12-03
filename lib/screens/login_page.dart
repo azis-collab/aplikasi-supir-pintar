@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'counter_page.dart';
 import '../services/storage_service.dart';
+import '../services/api_service.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -12,26 +13,46 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _supirController = TextEditingController(text: 'SUPIR-01');
-
-  final List<String> _busList = ['BUS-TAYO-01', 'BUS-TAYO-02', 'BUS-TAYO-03'];
-  String _selectedBus = 'BUS-TAYO-01';
-
-  final List<int> _shiftList = [1, 2, 3];
-  int _selectedShift = 1;
+  final TextEditingController _passwordController = TextEditingController(text: '123456');
+  
+  bool _obscurePassword = true;
+  bool _isLoading = false;
 
   void _startOperational() async {
     if (_formKey.currentState!.validate()) {
+      setState(() {
+        _isLoading = true;
+      });
+
+      String idSupir = _supirController.text.trim();
+      String password = _passwordController.text.trim();
+
+      // Coba ambil data shift dan armada bus yang sudah dibuat admin di dashboard (Anggota 3 & 4)
+      final loginResult = await ApiService.loginSupir(idSupir, password);
+
+      String assignedBus = 'BUS-TAYO-01';
+      int assignedShift = 1;
+
+      if (loginResult != null) {
+        assignedBus = loginResult['id_bus'] ?? loginResult['bus'] ?? 'BUS-TAYO-01';
+        assignedShift = loginResult['shift'] ?? loginResult['shift_id'] ?? 1;
+      }
+
       // Inisialisasi sesi baru untuk bus & shift ini (Reset counter ke 0)
-      await StorageService.startNewSession(_selectedBus, _selectedShift);
+      await StorageService.startNewSession(assignedBus, assignedShift);
 
       if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+      });
+
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
           builder: (context) => CounterPage(
-            idSupir: _supirController.text.trim(),
-            idBus: _selectedBus,
-            shift: _selectedShift,
+            idSupir: idSupir,
+            idBus: assignedBus,
+            shift: assignedShift,
           ),
         ),
       );
@@ -42,7 +63,7 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Login Operasional Supir Tayo'),
+        title: const Text('Login Akun Supir Tayo'),
         backgroundColor: Colors.blueAccent,
         foregroundColor: Colors.white,
         centerTitle: true,
@@ -87,46 +108,31 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   const SizedBox(height: 20),
 
-                  // Dropdown Bus
-                  DropdownButtonFormField<String>(
-                    value: _selectedBus,
-                    decoration: const InputDecoration(
-                      labelText: 'Pilih Armada Bus',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.bus_alert),
+                  // Password Input
+                  TextFormField(
+                    controller: _passwordController,
+                    obscureText: _obscurePassword,
+                    decoration: InputDecoration(
+                      labelText: 'Password',
+                      hintText: 'Masukkan password akun',
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.lock),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscurePassword ? Icons.visibility : Icons.visibility_off,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _obscurePassword = !_obscurePassword;
+                          });
+                        },
+                      ),
                     ),
-                    items: _busList.map((bus) {
-                      return DropdownMenuItem(
-                        value: bus,
-                        child: Text(bus),
-                      );
-                    }).toList(),
-                    onChanged: (value) {
-                      setState(() {
-                        _selectedBus = value!;
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Dropdown Shift
-                  DropdownButtonFormField<int>(
-                    value: _selectedShift,
-                    decoration: const InputDecoration(
-                      labelText: 'Pilih Shift Kerja',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.access_time),
-                    ),
-                    items: _shiftList.map((shift) {
-                      return DropdownMenuItem(
-                        value: shift,
-                        child: Text('Shift $shift'),
-                      );
-                    }).toList(),
-                    onChanged: (value) {
-                      setState(() {
-                        _selectedShift = value!;
-                      });
+                    validator: (value) {
+                      if (value == null || value.isEmpty) {
+                        return 'Password tidak boleh kosong';
+                      }
+                      return null;
                     },
                   ),
                   const SizedBox(height: 40),
@@ -134,21 +140,23 @@ class _LoginPageState extends State<LoginPage> {
                   // Tombol Mulai Operasional (Besar & Mudah Ditekan)
                   SizedBox(
                     height: 56,
-                    child: ElevatedButton.icon(
-                      onPressed: _startOperational,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      icon: const Icon(Icons.play_arrow, size: 28),
-                      label: const Text(
-                        'MULAI OPERASIONAL',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                      ),
-                    ),
+                    child: _isLoading
+                        ? const Center(child: CircularProgressIndicator())
+                        : ElevatedButton.icon(
+                            onPressed: _startOperational,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.green,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: const Icon(Icons.login, size: 28),
+                            label: const Text(
+                              'LOGIN & MULAI OPERASIONAL',
+                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                            ),
+                          ),
                   ),
                 ],
               ),

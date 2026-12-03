@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:geolocator/geolocator.dart';
 import '../models/transaction_model.dart';
 import '../services/location_service.dart';
 import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import 'history_page.dart';
 import 'login_page.dart';
+import 'gps_tracking_page.dart';
 
 class CounterPage extends StatefulWidget {
   final String idSupir;
@@ -27,13 +30,39 @@ class _CounterPageState extends State<CounterPage> {
   int _totalMasuk = 0;
   int _totalKeluar = 0;
   bool _isOnline = true;
+  StreamSubscription<Position>? _backgroundGpsStream;
 
   int get _penumpangDiDalam => (_totalMasuk - _totalKeluar) < 0 ? 0 : (_totalMasuk - _totalKeluar);
+  int get _totalPendapatan => _totalKeluar * 2000; // Rp 2.000 per orang saat keluar
+
+  final NumberFormat _currencyFormat = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
 
   @override
   void initState() {
     super.initState();
     _restoreCountsFromHistory();
+    _startBackgroundGpsTracking();
+  }
+
+  @override
+  void dispose() {
+    _backgroundGpsStream?.cancel();
+    super.dispose();
+  }
+
+  void _startBackgroundGpsTracking() {
+    // GPS Tracking menyala secara otomatis di background selama shift aktif
+    _backgroundGpsStream = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 20, // Kirim/update saat posisi bergeser 20 meter
+      ),
+    ).listen((Position position) {
+      print("Auto GPS Tracking (Shift Aktif): Lat ${position.latitude}, Lng ${position.longitude}");
+      // Di sini koordinat otomatis terlacak secara kontinyu di background selama shift
+    }, onError: (e) {
+      print("Auto GPS Tracking Error: $e");
+    });
   }
 
   void _restoreCountsFromHistory() {
@@ -97,13 +126,25 @@ class _CounterPageState extends State<CounterPage> {
 
     if (!mounted) return;
     final scaffoldMessenger = ScaffoldMessenger.of(context);
-    scaffoldMessenger.showSnackBar(
-      SnackBar(
-        content: Text('Data $jenisAksi tersimpan lokal. Menyinkronkan...'),
-        backgroundColor: Colors.blue,
-        duration: const Duration(milliseconds: 800),
-      ),
-    );
+    
+    if (jenisAksi == 'KELUAR') {
+      final currentEarnings = _totalKeluar * 2000;
+      scaffoldMessenger.showSnackBar(
+        SnackBar(
+          content: Text('Keluar 1 Orang (+Rp 2.000) | Total Pendapatan: ${_currencyFormat.format(currentEarnings)}'),
+          backgroundColor: Colors.indigo,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } else {
+      scaffoldMessenger.showSnackBar(
+        SnackBar(
+          content: Text('Data $jenisAksi tersimpan lokal. Menyinkronkan...'),
+          backgroundColor: Colors.blue,
+          duration: const Duration(milliseconds: 800),
+        ),
+      );
+    }
 
     // 6. Kirim ke Server via API di background (non-blocking)
     ApiService.kirimDataPenumpang(transaction.toJson()).then((success) async {
@@ -200,7 +241,13 @@ class _CounterPageState extends State<CounterPage> {
             const Divider(),
             Text('Total Penumpang Masuk: $_totalMasuk'),
             Text('Total Penumpang Keluar: $_totalKeluar'),
+            Text('Tarif per Orang: Rp 2.000'),
             const Divider(),
+            Text(
+              'Total Pendapatan: ${_currencyFormat.format(_totalPendapatan)}',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.green),
+            ),
+            const SizedBox(height: 6),
             Text(
               'Sisa di Dalam Bus: $_penumpangDiDalam Orang',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.blueAccent),
@@ -217,16 +264,19 @@ class _CounterPageState extends State<CounterPage> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
             onPressed: () async {
-              Navigator.pop(context);
+              // Hentikan background GPS tracking saat shift berakhir
+              _backgroundGpsStream?.cancel();
+
+              final dialogContext = context;
+              Navigator.of(dialogContext).pop();
               // Tutup sesi shift saat ini agar shift berikutnya mulai dari 0
               await StorageService.endSession(widget.idBus, widget.shift);
               if (!mounted) return;
-              Navigator.pushReplacement(
-                context,
+              Navigator.of(this.context).pushReplacement(
                 MaterialPageRoute(builder: (context) => const LoginPage()),
               );
             },
-            child: const Text('Ya, Akhiri & Logout'),
+            child: const Text('Ya, Akhiri / Logout'),
           ),
         ],
       ),
@@ -237,11 +287,22 @@ class _CounterPageState extends State<CounterPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('${widget.idBus} (Shift ${widget.shift})'),
+        title: const Text('Dashboard Operasional'),
         backgroundColor: Colors.blueAccent,
         foregroundColor: Colors.white,
         actions: [
-          // Tombol Notifikasi Teguran / Klarifikasi (Integrasi Anggota 4)
+          // Tombol GPS Tracking (Anggota 1)
+          IconButton(
+            icon: const Icon(Icons.gps_fixed),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const GpsTrackingPage()),
+              );
+            },
+            tooltip: 'GPS Tracking',
+          ),
+          // Tombol Notifikasi Teguran / Klarifikasi (Anggota 4)
           IconButton(
             icon: const Icon(Icons.notifications_active, color: Colors.amberAccent),
             onPressed: _showTeguranKlarifikasiDialog,
@@ -272,7 +333,7 @@ class _CounterPageState extends State<CounterPage> {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const HistoryPage()),
+                MaterialPageRoute(builder: (context) => HistoryPage(idBus: widget.idBus, shift: widget.shift)),
               );
             },
             tooltip: 'Histori Lokal',
@@ -281,68 +342,140 @@ class _CounterPageState extends State<CounterPage> {
       ),
       body: Column(
         children: [
-          // Bar Atas Info Supir
+          // Bar Atas Info Supir & Penugasan Kendaraan/Shift
           Container(
             padding: const EdgeInsets.all(12),
             color: Colors.blue.shade50,
             width: double.infinity,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Supir: ${widget.idSupir}',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Supir: ${widget.idSupir}',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                    Text(
+                      'Masuk: $_totalMasuk | Keluar: $_totalKeluar',
+                      style: const TextStyle(color: Colors.grey, fontSize: 14),
+                    ),
+                  ],
                 ),
-                Text(
-                  'Masuk: $_totalMasuk | Keluar: $_totalKeluar',
-                  style: const TextStyle(color: Colors.grey, fontSize: 14),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    const Icon(Icons.directions_bus, size: 16, color: Colors.blueAccent),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Armada: ${widget.idBus}',
+                      style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.blueAccent, fontSize: 14),
+                    ),
+                    const SizedBox(width: 16),
+                    const Icon(Icons.access_time, size: 16, color: Colors.blueAccent),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Shift Kerja: Shift ${widget.shift}',
+                      style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.blueAccent, fontSize: 14),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
 
-          // Kartu Informasi Utama: Jumlah Penumpang Di Dalam Bus
+          // Kartu Informasi Utama: Jumlah Penumpang & Pendapatan
           Expanded(
             child: Center(
               child: Padding(
-                padding: const EdgeInsets.all(24.0),
-                child: Card(
-                  elevation: 6,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  color: Colors.blue.shade900,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          'PENUMPANG DI DALAM BUS',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 1.2,
-                          ),
+                padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Card Penumpang di Dalam Bus
+                    Card(
+                      elevation: 6,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      color: Colors.blue.shade900,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'PENUMPANG DI DALAM BUS',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              '$_penumpangDiDalam',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 70,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const Text(
+                              'Orang',
+                              style: TextStyle(color: Colors.white60, fontSize: 14),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 20),
-                        Text(
-                          '$_penumpangDiDalam',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 80,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Orang',
-                          style: TextStyle(color: Colors.white60, fontSize: 16),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 16),
+                    // Card Pendapatan Shift (Rp 2.000 per keluar)
+                    Card(
+                      elevation: 4,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      color: Colors.green.shade800,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 20),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.payments, color: Colors.white, size: 32),
+                                SizedBox(width: 12),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'PENDAPATAN SHIFT',
+                                      style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.bold),
+                                    ),
+                                    Text(
+                                      'Tarif: Rp 2.000 / orang',
+                                      style: TextStyle(color: Colors.white60, fontSize: 11),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            Text(
+                              _currencyFormat.format(_totalPendapatan),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 24,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
