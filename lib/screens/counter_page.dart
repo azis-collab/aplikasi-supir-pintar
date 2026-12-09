@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/transaction_model.dart';
@@ -50,18 +50,13 @@ class _CounterPageState extends State<CounterPage> {
     super.dispose();
   }
 
-  void _startBackgroundGpsTracking() {
-    // GPS Tracking menyala secara otomatis di background selama shift aktif
-    _backgroundGpsStream = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 20, // Kirim/update saat posisi bergeser 20 meter
-      ),
-    ).listen((Position position) {
-      print("Auto GPS Tracking (Shift Aktif): Lat ${position.latitude}, Lng ${position.longitude}");
-      // Di sini koordinat otomatis terlacak secara kontinyu di background selama shift
+  void _startBackgroundGpsTracking() async {
+    // GPS Tracking menyala otomatis dengan pembaruan cepat (tiap 3 detik) di background/foreground service
+    await LocationService.startTracking(intervalSeconds: 3, distanceFilter: 0);
+    _backgroundGpsStream = LocationService.stream.listen((Position position) {
+      debugPrint("Auto GPS Tracking (Shift Aktif): Lat ${position.latitude}, Lng ${position.longitude}");
     }, onError: (e) {
-      print("Auto GPS Tracking Error: $e");
+      debugPrint("Auto GPS Tracking Error: $e");
     });
   }
 
@@ -266,6 +261,7 @@ class _CounterPageState extends State<CounterPage> {
             onPressed: () async {
               // Hentikan background GPS tracking saat shift berakhir
               _backgroundGpsStream?.cancel();
+              LocationService.stopTracking();
 
               final dialogContext = context;
               Navigator.of(dialogContext).pop();

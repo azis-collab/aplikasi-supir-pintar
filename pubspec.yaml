@@ -49,6 +49,11 @@ dependencies:
   # 4. Pustaka untuk format tanggal & waktu
   intl: ^0.19.0
 
+  # 5. Pustaka OpenStreetMap untuk peta visual & pelacakan lintasan
+  flutter_map: ^6.1.0
+  latlong2: ^0.9.0
+
+  material_ui: any
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -34,17 +34,26 @@ class Gpstracker(
         }
     }
 
+    private var tracking = false
+
     @SuppressLint("MissingPermission")
-    fun startTracking() {
+    fun startTracking(): Boolean {
         val fineLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
         val coarseLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (fineLocation != PackageManager.PERMISSION_GRANTED || coarseLocation != PackageManager.PERMISSION_GRANTED) {
-            return
+        if (fineLocation != PackageManager.PERMISSION_GRANTED && coarseLocation != PackageManager.PERMISSION_GRANTED) {
+            return false
+        }
+        if (tracking) {
+            return true
         }
         fusedLocationClient.requestLocationUpdates(locationRequest, locationCallback, Looper.getMainLooper())
+        tracking = true
+        return true
     }
 
     fun stopTracking() {
+        if (!tracking) return
         fusedLocationClient.removeLocationUpdates(locationCallback)
+        tracking = false
     }
 }
