@@ -83,6 +83,18 @@ class _CounterPageState extends State<CounterPage> {
   }
 
   Future<void> _recordAction(String jenisAksi) async {
+    // Validasi: Tidak boleh menekan KELUAR jika tidak ada penumpang di dalam bus
+    if (jenisAksi == 'KELUAR' && _penumpangDiDalam <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Tidak ada penumpang di dalam bus! Catat penumpang MASUK terlebih dahulu.'),
+          backgroundColor: Colors.orange,
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
     // 1. Ambil koordinat GPS secara cepat
     final position = await LocationService.getCurrentLocation();
 
