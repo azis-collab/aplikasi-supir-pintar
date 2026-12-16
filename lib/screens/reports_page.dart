@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../services/storage_service.dart';
 
 class ReportsPage extends StatefulWidget {
   final String idBus;
@@ -56,13 +57,31 @@ class _ReportsPageState extends State<ReportsPage> with SingleTickerProviderStat
     _startCountdownTimer();
   }
 
+  void _updateRemainingTime() {
+    final sessionStartStr = StorageService.getSessionStartTime(widget.idBus, widget.shift);
+    if (sessionStartStr != null) {
+      try {
+        final sessionStart = DateTime.parse(sessionStartStr);
+        final elapsedSeconds = DateTime.now().difference(sessionStart).inSeconds;
+        int remaining = 3600 - elapsedSeconds;
+        if (remaining < 0) remaining = 0;
+        if (mounted) {
+          setState(() {
+            _secondsRemaining = remaining;
+          });
+        }
+      } catch (e) {
+        // Fallback
+      }
+    }
+  }
+
   void _startCountdownTimer() {
+    _updateRemainingTime();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_secondsRemaining > 0 && !_isKmAwalSubmitted) {
-        setState(() {
-          _secondsRemaining--;
-        });
-      } else {
+      if (!mounted) return;
+      _updateRemainingTime();
+      if (_secondsRemaining <= 0 || _isKmAwalSubmitted) {
         _timer.cancel();
       }
     });
