@@ -9,6 +9,7 @@ import '../services/storage_service.dart';
 import 'history_page.dart';
 import 'login_page.dart';
 import 'gps_tracking_page.dart';
+import 'reports_page.dart';
 
 class CounterPage extends StatefulWidget {
   final String idSupir;
@@ -310,11 +311,22 @@ class _CounterPageState extends State<CounterPage> {
             },
             tooltip: 'GPS Tracking',
           ),
-          // Tombol Notifikasi Teguran / Klarifikasi (Anggota 4)
+          // Tombol Pelaporan & Kamera (KM Awal/Akhir & Trouble)
           IconButton(
-            icon: const Icon(Icons.notifications_active, color: Colors.amberAccent),
-            onPressed: _showTeguranKlarifikasiDialog,
-            tooltip: 'Teguran & Klarifikasi Admin',
+            icon: const Icon(Icons.camera_alt),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => ReportsPage(
+                    idBus: widget.idBus,
+                    idSupir: widget.idSupir,
+                    shift: widget.shift,
+                  ),
+                ),
+              );
+            },
+            tooltip: 'Pelaporan & Kamera',
           ),
           // Indikator Sinyal / Status
           Padding(
