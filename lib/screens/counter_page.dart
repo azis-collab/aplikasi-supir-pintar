@@ -405,6 +405,47 @@ class _CounterPageState extends State<CounterPage> {
             ),
           ),
 
+          // Banner Pengingat KM Awal saat baru login (Batas 1 Jam)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            color: Colors.amber.shade100,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.speed, color: Colors.amber, size: 20),
+                    SizedBox(width: 8),
+                    Text(
+                      'Wajib Laporkan KM Awal (Durasi 1 Jam)',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                  ],
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => ReportsPage(
+                          idBus: widget.idBus,
+                          idSupir: widget.idSupir,
+                          shift: widget.shift,
+                        ),
+                      ),
+                    );
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.amber.shade800,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  ),
+                  child: const Text('Isi KM', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+
           // Kartu Informasi Utama: Jumlah Penumpang & Pendapatan
           Expanded(
             child: Center(
