@@ -125,34 +125,34 @@ class _HistoryPageState extends State<HistoryPage> {
           if (pendingCount > 0)
             Container(
               color: Colors.orange.shade100,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.cloud_off, color: Colors.orange),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Ada $pendingCount data trip tertunda (Offline)',
-                        style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.orange),
-                      ),
-                    ],
+                  const Icon(Icons.cloud_off, color: Colors.orange, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Ada $pendingCount data tertunda',
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.orange, fontSize: 13),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   ElevatedButton.icon(
                     onPressed: _isSyncing ? null : _syncPendingData,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.orange,
                       foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     ),
                     icon: _isSyncing
                         ? const SizedBox(
-                            width: 16,
-                            height: 16,
+                            width: 14,
+                            height: 14,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                           )
-                        : const Icon(Icons.sync, size: 16),
-                    label: Text(_isSyncing ? 'Mengirim...' : 'Kirim Ulang'),
+                        : const Icon(Icons.sync, size: 14),
+                    label: Text(_isSyncing ? 'Mengirim' : 'Kirim Ulang', style: const TextStyle(fontSize: 12)),
                   ),
                 ],
               ),
