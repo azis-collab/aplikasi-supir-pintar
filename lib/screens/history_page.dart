@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import '../models/transaction_model.dart';
+import '../models/passenger_trip_model.dart';
 import '../services/storage_service.dart';
 import '../services/api_service.dart';
+import 'trip_map_page.dart';
 
 class HistoryPage extends StatefulWidget {
   final String idBus;
@@ -18,7 +19,7 @@ class HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<HistoryPage> {
-  List<TransactionModel> _transactions = [];
+  List<PassengerTripModel> _completedTrips = [];
   bool _isSyncing = false;
 
   @override
@@ -28,35 +29,26 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   void _loadHistory() {
-    final allTransactions = StorageService.getAllTransactions();
+    // Hanya tampilkan perjalanan penumpang yang SUDAH TURUN dalam 24 jam terakhir
+    final allCompleted = StorageService.getCompletedTrips();
     final now = DateTime.now();
-    
-    // Hanya tampilkan histori transaksi yang dibuat dalam 24 jam terakhir.
-    final recentTransactions = allTransactions.where((tx) {
-      try {
-        final txTime = DateTime.parse(tx.waktu);
-        final difference = now.difference(txTime);
-        return difference.inHours < 24 && !difference.isNegative;
-      } catch (e) {
-        return true; // Fallback jika parsing tanggal
+
+    final recentTrips = allCompleted.where((trip) {
+      if (trip.idBus == widget.idBus && trip.shift == widget.shift) {
+        try {
+          final txTime = DateTime.parse(trip.waktuMasuk);
+          final difference = now.difference(txTime);
+          return difference.inHours < 24 && !difference.isNegative;
+        } catch (e) {
+          return true;
+        }
       }
+      return false;
     }).toList();
 
     setState(() {
-      _transactions = recentTransactions;
+      _completedTrips = recentTrips;
     });
-  }
-
-  // Menghitung penomoran urut kronologis (Penumpang No. 1, 2, 3...) berdasarkan waktu
-  Map<String, int> _calculateSequentialNumbers(List<TransactionModel> list) {
-    final chronoList = List<TransactionModel>.from(list);
-    chronoList.sort((a, b) => a.waktu.compareTo(b.waktu));
-    
-    Map<String, int> numberMap = {};
-    for (int i = 0; i < chronoList.length; i++) {
-      numberMap[chronoList[i].idTransaksi] = i + 1;
-    }
-    return numberMap;
   }
 
   Future<void> _syncPendingData() async {
@@ -64,11 +56,11 @@ class _HistoryPageState extends State<HistoryPage> {
       _isSyncing = true;
     });
 
-    final pendingTransactions = _transactions.where((tx) => !tx.isSynced).toList();
-    if (pendingTransactions.isEmpty) {
+    final pendingTrips = _completedTrips.where((t) => !t.isSynced).toList();
+    if (pendingTrips.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Semua data histori 24 jam terakhir sudah tersinkronisasi.'),
+          content: Text('Semua data histori penumpang turun sudah tersinkronisasi.'),
           backgroundColor: Colors.green,
         ),
       );
@@ -79,10 +71,14 @@ class _HistoryPageState extends State<HistoryPage> {
     }
 
     int successCount = 0;
-    for (var tx in pendingTransactions) {
-      bool success = await ApiService.kirimDataPenumpang(tx.toJson());
+    for (var trip in pendingTrips) {
+      bool success = await ApiService.kirimDataPenumpang({
+        "shift": trip.shift,
+        "latitude": trip.latMasuk,
+        "longitude": trip.lngMasuk,
+      });
       if (success) {
-        await StorageService.updateSyncStatus(tx.idTransaksi, true);
+        await StorageService.updateTripSyncStatus(trip.idTrip, true);
         successCount++;
       }
     }
@@ -95,7 +91,7 @@ class _HistoryPageState extends State<HistoryPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Sinkronisasi selesai: $successCount data berhasil dikirim ulang.'),
+        content: Text('Sinkronisasi selesai: $successCount data trip penumpang dikirim ulang.'),
         backgroundColor: successCount > 0 ? Colors.green : Colors.orange,
       ),
     );
@@ -103,12 +99,11 @@ class _HistoryPageState extends State<HistoryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final pendingCount = _transactions.where((tx) => !tx.isSynced).length;
-    final numberMap = _calculateSequentialNumbers(_transactions);
+    final pendingCount = _completedTrips.where((t) => !t.isSynced).length;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Histori 24 Jam (${widget.idBus})'),
+        title: Text('Histori Penumpang Turun (${widget.idBus})'),
         backgroundColor: Colors.blueAccent,
         foregroundColor: Colors.white,
         actions: [
@@ -139,7 +134,7 @@ class _HistoryPageState extends State<HistoryPage> {
                       const Icon(Icons.cloud_off, color: Colors.orange),
                       const SizedBox(width: 8),
                       Text(
-                        'Ada $pendingCount data tertunda (Offline)',
+                        'Ada $pendingCount data trip tertunda (Offline)',
                         style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.orange),
                       ),
                     ],
@@ -163,71 +158,121 @@ class _HistoryPageState extends State<HistoryPage> {
               ),
             ),
 
-          // Daftar Histori 24 Jam Terakhir dengan Penomoran Urut Penumpang
+          // Daftar Histori Penumpang Turun (Hanya muncul saat penumpang sudah turun)
           Expanded(
-            child: _transactions.isEmpty
+            child: _completedTrips.isEmpty
                 ? const Center(
                     child: Text(
-                      'Tidak ada histori transaksi dalam 24 jam terakhir.',
+                      'Belum ada riwayat penumpang yang turun.\nHistori baru muncul setelah penumpang turun dari bus.',
                       style: TextStyle(fontSize: 16, color: Colors.grey),
                       textAlign: TextAlign.center,
                     ),
                   )
                 : ListView.builder(
-                    itemCount: _transactions.length,
+                    itemCount: _completedTrips.length,
                     padding: const EdgeInsets.all(12),
                     itemBuilder: (context, index) {
-                      final tx = _transactions[index];
-                      final isMasuk = tx.jenisAksi == 'MASUK';
-                      final passengerNum = numberMap[tx.idTransaksi] ?? (index + 1);
+                      final trip = _completedTrips[index];
 
                       return Card(
                         elevation: 3,
                         margin: const EdgeInsets.symmetric(vertical: 8),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: isMasuk ? Colors.green.shade100 : Colors.red.shade100,
-                            child: Icon(
-                              isMasuk ? Icons.arrow_downward : Icons.arrow_upward,
-                              color: isMasuk ? Colors.green : Colors.red,
-                            ),
-                          ),
-                          title: Text(
-                            '${tx.jenisAksi} - Penumpang No. $passengerNum',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          subtitle: Column(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12.0),
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const SizedBox(height: 4),
-                              Text('ID: ${tx.idTransaksi}', style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                              Text('Waktu: ${tx.waktu}'),
-                              Text('GPS: (${tx.lat.toStringAsFixed(4)}, ${tx.lng.toStringAsFixed(4)})'),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const CircleAvatar(
+                                        backgroundColor: Colors.green,
+                                        child: Icon(Icons.person, color: Colors.white),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Text(
+                                        'Penumpang No. ${trip.passengerNumber}',
+                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                      ),
+                                    ],
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.green.shade100,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text(
+                                      'Rp 2.000',
+                                      style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const Divider(height: 16),
+                              Row(
+                                children: [
+                                  const Icon(Icons.arrow_downward, color: Colors.green, size: 16),
+                                  const SizedBox(width: 4),
+                                  Text('Naik: ${trip.waktuMasuk}', style: const TextStyle(fontSize: 12)),
+                                ],
+                              ),
                               const SizedBox(height: 4),
                               Row(
                                 children: [
-                                  Icon(
-                                    tx.isSynced ? Icons.cloud_done : Icons.cloud_off,
-                                    size: 16,
-                                    color: tx.isSynced ? Colors.green : Colors.orange,
-                                  ),
+                                  const Icon(Icons.arrow_upward, color: Colors.red, size: 16),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    tx.isSynced ? 'Berhasil Terkirim' : 'Tersimpan Lokal/Offline',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      color: tx.isSynced ? Colors.green : Colors.orange,
+                                  Text('Turun: ${trip.waktuKeluar ?? '-'}', style: const TextStyle(fontSize: 12)),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        trip.isSynced ? Icons.cloud_done : Icons.cloud_off,
+                                        size: 16,
+                                        color: trip.isSynced ? Colors.green : Colors.orange,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        trip.isSynced ? 'Terkirim' : 'Offline',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: trip.isSynced ? Colors.green : Colors.orange,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  // Tombol Lihat Point GPS di Map
+                                  OutlinedButton.icon(
+                                    onPressed: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) => TripMapPage(trip: trip),
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(Icons.map, size: 16),
+                                    label: const Text('Lihat Titik di Map', style: TextStyle(fontSize: 12)),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.blueAccent,
+                                      side: const BorderSide(color: Colors.blueAccent),
                                     ),
                                   ),
                                 ],
                               ),
                             ],
                           ),
-                          isThreeLine: true,
                         ),
                       );
                     },

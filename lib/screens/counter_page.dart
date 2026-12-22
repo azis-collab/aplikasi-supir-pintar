@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/transaction_model.dart';
+import '../models/passenger_trip_model.dart';
 import '../services/location_service.dart';
 import '../services/api_service.dart';
 import '../services/storage_service.dart';
@@ -62,18 +63,14 @@ class _CounterPageState extends State<CounterPage> {
   }
 
   void _restoreCountsFromHistory() {
-    final sessionStart = StorageService.getSessionStartTime(widget.idBus, widget.shift);
-    final transactions = StorageService.getAllTransactions();
+    final allTrips = StorageService.getAllTrips();
     int masuk = 0;
     int keluar = 0;
-    for (var tx in transactions) {
-      if (tx.idBus == widget.idBus && tx.shift == widget.shift) {
-        if (sessionStart == null || tx.waktu.compareTo(sessionStart) >= 0) {
-          if (tx.jenisAksi == 'MASUK') {
-            masuk++;
-          } else if (tx.jenisAksi == 'KELUAR') {
-            keluar++;
-          }
+    for (var trip in allTrips) {
+      if (trip.idBus == widget.idBus && trip.shift == widget.shift) {
+        masuk++;
+        if (trip.status == 'SUDAH_TURUN') {
+          keluar++;
         }
       }
     }
@@ -101,83 +98,80 @@ class _CounterPageState extends State<CounterPage> {
 
     if (!mounted) return;
 
-    // 2. Buat ID transaksi unik & waktu
-    final String idTransaksi = 'TX${DateTime.now().millisecondsSinceEpoch}';
-    final String waktuStr = DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now());
-
-    // 3. Buat model transaksi
-    final transaction = TransactionModel(
-      idTransaksi: idTransaksi,
-      idBus: widget.idBus,
-      idSupir: widget.idSupir,
-      shift: widget.shift,
-      jenisAksi: jenisAksi,
-      lat: position.latitude,
-      lng: position.longitude,
-      waktu: waktuStr,
-      isSynced: false,
-    );
-
-    // 4. Simpan ke Database Lokal secara instan (Offline First)
-    await StorageService.saveTransaction(transaction);
-
-    if (!mounted) return;
-
-    // 5. Update UI Counter secara instan (0 delay untuk supir)
-    setState(() {
-      if (jenisAksi == 'MASUK') {
-        _totalMasuk++;
-      } else {
-        _totalKeluar++;
-      }
-    });
-
-    if (!mounted) return;
+    final String nowStr = DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now());
     final scaffoldMessenger = ScaffoldMessenger.of(context);
-    
-    if (jenisAksi == 'KELUAR') {
-      final currentEarnings = _totalKeluar * 2000;
+
+    if (jenisAksi == 'MASUK') {
+      // PENUMPANG MASUK: Buat Trip Baru dengan Titik Masuk GPS
+      final int passengerNum = _totalMasuk + 1;
+      final String idTrip = 'TRIP_${DateTime.now().millisecondsSinceEpoch}';
+
+      final newTrip = PassengerTripModel(
+        idTrip: idTrip,
+        passengerNumber: passengerNum,
+        idBus: widget.idBus,
+        idSupir: widget.idSupir,
+        shift: widget.shift,
+        status: 'DI_DALAM_BUS',
+        waktuMasuk: nowStr,
+        latMasuk: position.latitude,
+        lngMasuk: position.longitude,
+        isSynced: false,
+      );
+
+      await StorageService.saveTrip(newTrip);
+
+      if (!mounted) return;
+      setState(() {
+        _totalMasuk++;
+      });
+
       scaffoldMessenger.showSnackBar(
         SnackBar(
-          content: Text('Keluar 1 Orang (+Rp 2.000) | Total Pendapatan: ${_currencyFormat.format(currentEarnings)}'),
+          content: Text('Penumpang #$passengerNum Naik | GPS Masuk dicatat.'),
+          backgroundColor: Colors.green,
+          duration: const Duration(milliseconds: 1200),
+        ),
+      );
+    } else {
+      // PENUMPANG KELUAR: Ambil trip aktif terlama & catat Titik Keluar GPS
+      final activeTrips = StorageService.getActiveTrips(widget.idBus, widget.shift);
+      PassengerTripModel? tripToComplete;
+      
+      if (activeTrips.isNotEmpty) {
+        tripToComplete = activeTrips.last; // FIFO / trip terlama di bus
+        tripToComplete.status = 'SUDAH_TURUN';
+        tripToComplete.waktuKeluar = nowStr;
+        tripToComplete.latKeluar = position.latitude;
+        tripToComplete.lngKeluar = position.longitude;
+        await StorageService.saveTrip(tripToComplete);
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _totalKeluar++;
+      });
+
+      final currentEarnings = _totalKeluar * 2000;
+      final pNum = tripToComplete != null ? tripToComplete.passengerNumber : _totalKeluar;
+
+      scaffoldMessenger.showSnackBar(
+        SnackBar(
+          content: Text('Penumpang #$pNum Turun (+Rp 2.000) | Tersimpan di Histori & Map'),
           backgroundColor: Colors.indigo,
           duration: const Duration(seconds: 2),
         ),
       );
-    } else {
-      scaffoldMessenger.showSnackBar(
-        SnackBar(
-          content: Text('Data $jenisAksi tersimpan lokal. Menyinkronkan...'),
-          backgroundColor: Colors.blue,
-          duration: const Duration(milliseconds: 800),
-        ),
-      );
-    }
 
-    // 6. Kirim ke Server via API di background (non-blocking)
-    ApiService.kirimDataPenumpang(transaction.toJson()).then((success) async {
-      if (success) {
-        await StorageService.updateSyncStatus(idTransaksi, true);
-        if (mounted) {
-          setState(() {
-            _isOnline = true;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Data berhasil disinkronkan ke server!'),
-              backgroundColor: Colors.green,
-              duration: Duration(seconds: 1),
-            ),
-          );
-        }
-      } else {
-        if (mounted) {
-          setState(() {
-            _isOnline = false;
-          });
-        }
+      // Kirim data ke API server di background
+      if (tripToComplete != null) {
+        ApiService.kirimDataPenumpang(tripToComplete.toJson()).then((success) async {
+          if (success) {
+            await StorageService.updateTripSyncStatus(tripToComplete!.idTrip, true);
+          }
+        });
       }
-    });
+    }
   }
 
   void _showTeguranKlarifikasiDialog() {
