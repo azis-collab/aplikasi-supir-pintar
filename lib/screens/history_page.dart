@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import '../models/transaction_model.dart';
 import '../services/storage_service.dart';
 import '../services/api_service.dart';
@@ -32,8 +32,6 @@ class _HistoryPageState extends State<HistoryPage> {
     final now = DateTime.now();
     
     // Hanya tampilkan histori transaksi yang dibuat dalam 24 jam terakhir.
-    // Setelah 24 jam, histori akan otomatis terhapus dari tampilan supir,
-    // namun tetap aman tersimpan di database dan dashboard server Anggota 3 & 4.
     final recentTransactions = allTransactions.where((tx) {
       try {
         final txTime = DateTime.parse(tx.waktu);
@@ -47,6 +45,18 @@ class _HistoryPageState extends State<HistoryPage> {
     setState(() {
       _transactions = recentTransactions;
     });
+  }
+
+  // Menghitung penomoran urut kronologis (Penumpang No. 1, 2, 3...) berdasarkan waktu
+  Map<String, int> _calculateSequentialNumbers(List<TransactionModel> list) {
+    final chronoList = List<TransactionModel>.from(list);
+    chronoList.sort((a, b) => a.waktu.compareTo(b.waktu));
+    
+    Map<String, int> numberMap = {};
+    for (int i = 0; i < chronoList.length; i++) {
+      numberMap[chronoList[i].idTransaksi] = i + 1;
+    }
+    return numberMap;
   }
 
   Future<void> _syncPendingData() async {
@@ -94,6 +104,7 @@ class _HistoryPageState extends State<HistoryPage> {
   @override
   Widget build(BuildContext context) {
     final pendingCount = _transactions.where((tx) => !tx.isSynced).length;
+    final numberMap = _calculateSequentialNumbers(_transactions);
 
     return Scaffold(
       appBar: AppBar(
@@ -152,7 +163,7 @@ class _HistoryPageState extends State<HistoryPage> {
               ),
             ),
 
-          // Daftar Histori 24 Jam Terakhir
+          // Daftar Histori 24 Jam Terakhir dengan Penomoran Urut Penumpang
           Expanded(
             child: _transactions.isEmpty
                 ? const Center(
@@ -168,6 +179,8 @@ class _HistoryPageState extends State<HistoryPage> {
                     itemBuilder: (context, index) {
                       final tx = _transactions[index];
                       final isMasuk = tx.jenisAksi == 'MASUK';
+                      final passengerNum = numberMap[tx.idTransaksi] ?? (index + 1);
+
                       return Card(
                         elevation: 3,
                         margin: const EdgeInsets.symmetric(vertical: 8),
@@ -183,13 +196,14 @@ class _HistoryPageState extends State<HistoryPage> {
                             ),
                           ),
                           title: Text(
-                            '${tx.jenisAksi} - ID: ${tx.idTransaksi}',
+                            '${tx.jenisAksi} - Penumpang No. $passengerNum',
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const SizedBox(height: 4),
+                              Text('ID: ${tx.idTransaksi}', style: const TextStyle(fontSize: 11, color: Colors.grey)),
                               Text('Waktu: ${tx.waktu}'),
                               Text('GPS: (${tx.lat.toStringAsFixed(4)}, ${tx.lng.toStringAsFixed(4)})'),
                               const SizedBox(height: 4),
