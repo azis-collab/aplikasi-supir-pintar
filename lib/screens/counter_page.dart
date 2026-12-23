@@ -228,6 +228,50 @@ class _CounterPageState extends State<CounterPage> {
     );
   }
 
+  // Notifikasi Skorsing dari Admin Dashboard jika foto KM Awal/Akhir tidak dikirim keesokan harinya
+  void _showSkorsNotificationDialog(String alasan) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.block, color: Colors.red, size: 28),
+            SizedBox(width: 8),
+            Text('NOTIFIKASI SKORSING', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Pemberitahuan dari Admin Dashboard:',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              alasan,
+              style: const TextStyle(color: Colors.black87),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Harap segera menghubungi Bagian Operasional PT Tiara Perkasa Mobil untuk melengkapi foto Odometer KM.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+        actions: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Mengerti'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _endShift() {
     showDialog(
       context: context,
